@@ -32,7 +32,11 @@ async function cloneAllForks(user: string, repo: string) {
     }
 
     for (const fork of forks) {
-      await clone(fork)
+      // a fork we can't clone (deleted, disabled, private) mustn't take the site down
+      if (!await clone(fork)) {
+        console.log(`::warning::skipping ${fork.full_name}: clone failed`)
+        continue
+      }
 
       Deno.writeTextFileSync(`${outdir}/${fork.full_name}/metadata.json`, JSON.stringify({
         stars: fork.stargazers_count,
@@ -48,16 +52,19 @@ async function cloneAllForks(user: string, repo: string) {
 
 async function clone({clone_url, full_name, ...fork}: any) {
   console.log(`Cloning ${clone_url}...`);
-  const proc = new Deno.Command("git", { args: ["-C", outdir, "clone", clone_url, full_name]}).spawn()
-  if (!(await proc.status).success) {
-    throw new Error(`err: ${await proc.status}`)
-  }
+  const proc = new Deno.Command("git", {
+    args: ["-C", outdir, "clone", clone_url, full_name],
+    env: { GIT_TERMINAL_PROMPT: "0" },
+  }).spawn()
+  return (await proc.status).success
 }
 
 await cloneAllForks('pkgxdev', 'mash');
 
 // we have some general utility scripts here
-await clone({clone_url: 'https://github.com/pkgxdev/mash.git', full_name: 'pkgxdev/mash'});
+if (!await clone({clone_url: 'https://github.com/pkgxdev/mash.git', full_name: 'pkgxdev/mash'})) {
+  throw new Error("couldn't clone pkgxdev/mash")
+}
 // deploy expects this and fails otherwise
 Deno.writeTextFileSync(`${outdir}/pkgxdev/mash/metadata.json`, `{
   "stars": 0,
